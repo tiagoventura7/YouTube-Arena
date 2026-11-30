@@ -119,6 +119,7 @@ jobs:
           if [ -z "$tag" ]; then tag="${GITHUB_REF_NAME}"; fi
           flags=""
           if [[ "$tag" == *-* ]]; then flags="--prerelease"; fi
-          if [ -f "release-notes/${tag}.md" ]; then notes="release-notes/${tag}.md"; else notes=""; fi
-          gh release create "$tag" dist/*.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "YouTube Arena ${tag#v}" \
-            ${notes:+--notes-file "$notes"} ${notes:---generate-notes} $flags
+          notes=(--generate-notes)
+          if [ -f "release-notes/${tag}.md" ]; then notes=(--notes-file "release-notes/${tag}.md"); fi
+          gh release create "$tag" dist/*.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "YouTube Arena ${tag#v}" "${notes[@]}" $flags
