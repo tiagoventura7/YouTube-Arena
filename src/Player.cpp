@@ -415,7 +415,7 @@ void Player::StartResolve( uint64_t gen, std::string rawUrl, int maxHeight )
 		if( url.empty() )
 			return;
 
-		auto loadDirect = [ & ]( bool hook ) {
+		auto loadDirect = [ this, gen, url ]( bool hook ) {
 			Post( [ this, gen, url, hook ]( mpv_handle* h ) { LoadOnWorker( h, gen, url, std::string(), hook ); } );
 		};
 
