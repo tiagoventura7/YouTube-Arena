@@ -97,8 +97,8 @@ Variáveis de ambiente para diagnóstico: `YTARENA_LIBMPV`, `YTARENA_YTDLP`, `YT
 Requer CMake 3.20+. O SDK FFGL é descarregado automaticamente.
 
 ```sh
-# Windows (Visual Studio 2022)
-cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+# Windows (Visual Studio 2022 ou mais recente)
+cmake -S . -B build -A x64
 cmake --build build --config Release
 
 # macOS (binário universal)
