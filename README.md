@@ -1,0 +1,121 @@
+# YouTube Arena
+
+Plugin FFGL (fonte de vídeo) para o **Resolume Arena / Avenue 7** que reproduz vídeos do YouTube — e diretos, e
+quase tudo o que o yt-dlp ou o mpv conseguem abrir — diretamente numa clip. Funciona em **Windows (64-bit)** e
+**macOS (Apple Silicon e Intel, 10.15+)**.
+
+Por baixo usa:
+
+- **libmpv** para descodificar e desenhar o vídeo diretamente na textura OpenGL do Resolume (com descodificação por
+  hardware opcional);
+- **yt-dlp** para transformar o link do YouTube nos URLs reais dos streams (vídeo e áudio separados, até 4K);
+- **Deno**, o runtime de JavaScript de que o yt-dlp precisa hoje para o YouTube.
+
+## Instalação
+
+### Windows
+
+1. Descarregar `YouTubeArena-Windows.zip` da página [Releases](../../releases) (ou o artefacto mais recente em
+   [Actions](../../actions)).
+2. Extrair **tudo** para a pasta de plugins do Resolume, por exemplo `Documentos\Resolume Arena\Extra Effects\`.
+   Fica assim:
+
+   ```
+   Extra Effects\
+     YouTubeArena.dll
+     YouTubeArena\
+       YouTubeArena-mpv.dll   (libmpv)
+       yt-dlp.exe
+       deno.exe
+   ```
+
+   A pasta `YouTubeArena\` tem de ficar ao lado da `.dll`.
+3. Reiniciar o Resolume. O plugin aparece em **Sources → YouTube Arena**.
+
+### macOS
+
+1. Descarregar `YouTubeArena-macOS.zip` e copiar `YouTubeArena.bundle` para
+   `~/Documents/Resolume Arena/Extra Effects/`.
+2. Tirar a quarentena (o plugin não é assinado pela Apple):
+
+   ```sh
+   xattr -dr com.apple.quarantine ~/Documents/Resolume\ Arena/Extra\ Effects/YouTubeArena.bundle
+   ```
+3. Instalar o libmpv e o Deno (o yt-dlp já vem dentro do bundle):
+
+   ```sh
+   brew install mpv deno
+   ```
+
+   Alternativa sem Homebrew: instalar o [IINA](https://iina.io) em `/Applications` — o plugin tenta usar o libmpv que
+   vem dentro do IINA. Para o Deno: `curl -fsSL https://deno.land/install.sh | sh`.
+4. Reiniciar o Resolume.
+
+## Utilização
+
+Arrastar **YouTube Arena** para uma clip e colar o link no parâmetro **URL**. Aceita:
+
+- `https://www.youtube.com/watch?v=…`, `https://youtu.be/…`, Shorts e diretos;
+- só o ID do vídeo (`dQw4w9WgXcQ`);
+- outros sites suportados pelo yt-dlp (Vimeo, Twitch, …);
+- links diretos (`.mp4`, `.m3u8`, `rtmp://`, `srt://`, …) e ficheiros locais.
+
+| Parâmetro | Função |
+|---|---|
+| URL | Link a reproduzir. Mudar o texto carrega o novo vídeo. |
+| Reload | Volta a resolver o link (os URLs do YouTube expiram ao fim de algumas horas). |
+| Play | Play / pausa. |
+| Loop | Repetir no fim. Desligado fica parado no último frame. |
+| Restart | Volta ao início. |
+| Seek | Salta para a posição (0–100%). |
+| Speed | Velocidade 0.1× – 4×. |
+| Volume / Mute | Áudio do vídeo (sai pela placa de som predefinida do sistema, não pelo mixer do Resolume). |
+| Quality | Altura máxima: 360p … 4K, ou Best. |
+| Fit | Fit (barras), Fill (corta) ou Stretch. |
+| Flip Vertical | Inverte a imagem. |
+| HW Decode | Off, Auto (copy) — predefinido e mais compatível — ou Auto (zero-copy). |
+| Update yt-dlp | Atualiza o yt-dlp incluído (Windows). Usar quando o YouTube deixar de funcionar. |
+| Compatible Render | Renderizador mpv simplificado: mais leve e resolve imagem preta em alguns drivers. |
+
+## Problemas
+
+Cada instância escreve um log em:
+
+- Windows: `%TEMP%\YouTubeArena.log`
+- macOS: `~/Library/Logs/YouTubeArena.log`
+
+- **Imagem transparente, nada acontece** → ver o log. Normalmente o libmpv ou o yt-dlp não foram encontrados.
+- **Imagem preta com som** → ligar **Compatible Render** ou pôr **HW Decode** em Off.
+- **O YouTube deixou de funcionar** → carregar em **Update yt-dlp** (Windows) ou `brew upgrade yt-dlp deno`
+  (no Mac, substituir também `Contents/Resources/yt-dlp` pela versão nova ou apagá-lo para usar o do Homebrew).
+
+Variáveis de ambiente para diagnóstico: `YTARENA_LIBMPV`, `YTARENA_YTDLP`, `YTARENA_DENO` (caminhos alternativos),
+`YTARENA_MPV_LOG=v` (log detalhado do mpv) e `YTARENA_MPV_OPTIONS="opcao=valor;opcao2=valor"` (opções extra do mpv).
+
+## Compilar
+
+Requer CMake 3.20+. O SDK FFGL é descarregado automaticamente.
+
+```sh
+# Windows (Visual Studio 2022)
+cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+cmake --build build --config Release
+
+# macOS (binário universal)
+cmake -S . -B build -G Xcode
+cmake --build build --config Release
+```
+
+O GitHub Actions (`.github/workflows/build.yml`) compila as duas plataformas a cada push e junta o libmpv, o yt-dlp
+e o Deno nos pacotes. Criar uma tag `v1.0.0` publica uma Release com os dois zips.
+
+## Arquitetura
+
+- `src/YouTubeArena.cpp` — plugin FFGL: parâmetros, FBO próprio, cópia para o framebuffer do Resolume.
+- `src/Player.cpp` — uma instância mpv por clip. Os comandos ao mpv correm numa thread própria (o thread de render do
+  Resolume só chama `mpv_render_*`, como exige a API do mpv), e o yt-dlp corre noutra, sem bloquear o Resolume.
+- `src/MpvApi.cpp` — carrega o libmpv em runtime (`LoadLibrary` / `dlopen`), por isso o plugin abre mesmo sem libmpv
+  e explica no log o que falta. No Windows a DLL tem um nome único para não colidir com o libmpv de outro plugin.
+- `src/Platform.cpp` — caminhos, log, processos filhos (com kill da árvore: yt-dlp + deno) e `getProcAddress` OpenGL.
+
+Licenças de terceiros: ver [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

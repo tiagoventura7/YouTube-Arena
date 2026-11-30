@@ -1,0 +1,74 @@
+#pragma once
+#include <atomic>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <vector>
+
+namespace yta
+{
+// ---------------------------------------------------------------------------
+// Paths / tool discovery
+// ---------------------------------------------------------------------------
+
+/// Folder that holds the bundled helpers:
+///   Windows: <folder of YouTubeArena.dll>\YouTubeArena (subfolder)
+///   macOS:   YouTubeArena.bundle/Contents/Resources/
+std::string HelpersDir();
+
+/// Candidate locations for libmpv, in search order.
+std::vector< std::string > LibMpvCandidates();
+/// First existing yt-dlp executable (or empty).
+std::string FindYtDlp();
+/// First existing deno executable (or empty). Used as yt-dlp's JS runtime.
+std::string FindDeno();
+
+bool FileExists( const std::string& path );
+std::string GetEnv( const char* name );
+
+// ---------------------------------------------------------------------------
+// Logging (file + Resolume log)
+// ---------------------------------------------------------------------------
+/// Log file: %TEMP%\YouTubeArena.log  /  ~/Library/Logs/YouTubeArena.log
+std::string LogFilePath();
+void Log( const std::string& msg );
+void LogF( const char* fmt, ... );
+
+// ---------------------------------------------------------------------------
+// OpenGL
+// ---------------------------------------------------------------------------
+/// Function suitable for mpv_opengl_init_params::get_proc_address.
+void* GetGLProcAddress( void* ctx, const char* name );
+
+// ---------------------------------------------------------------------------
+// Dynamic libraries
+// ---------------------------------------------------------------------------
+void* LoadDynamicLibrary( const std::string& path, std::string& error );
+void* GetLibrarySymbol( void* lib, const char* name );
+
+// ---------------------------------------------------------------------------
+// Child processes (used to run yt-dlp)
+// ---------------------------------------------------------------------------
+/// A running child process that can be killed from another thread.
+class ChildProcess
+{
+public:
+	ChildProcess();
+	~ChildProcess();
+	ChildProcess( const ChildProcess& ) = delete;
+	ChildProcess& operator=( const ChildProcess& ) = delete;
+
+	/// Starts `args[0]` with the given arguments. stdout and stderr are merged.
+	bool Start( const std::vector< std::string >& args, std::string& error );
+	/// Reads all output until the process exits (or is killed / times out).
+	/// Returns the exit code, or -1 on failure/kill/timeout.
+	int ReadAllAndWait( std::string& output, int timeoutSeconds );
+	/// Thread-safe. Terminates the process if it is still running.
+	void Kill();
+
+private:
+	struct Impl;
+	std::unique_ptr< Impl > impl;
+};
+
+}// namespace yta

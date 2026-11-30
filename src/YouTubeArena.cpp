@@ -1,0 +1,417 @@
+#include "YouTubeArena.h"
+#include "Platform.h"
+
+#include <cmath>
+#include <cstdio>
+
+using namespace ffglex;
+
+enum ParamIndex : FFUInt32
+{
+	PT_URL,
+	PT_RELOAD,
+	PT_PLAY,
+	PT_LOOP,
+	PT_RESTART,
+	PT_POSITION,
+	PT_SPEED,
+	PT_VOLUME,
+	PT_MUTE,
+	PT_QUALITY,
+	PT_FIT,
+	PT_FLIP,
+	PT_HWDEC,
+	PT_UPDATE_YTDLP,
+	PT_COMPATIBLE,
+};
+
+static CFFGLPluginInfo PluginInfo(
+	PluginFactory< YouTubeArena >,           // Create method
+	"YTAR",                                  // Plugin unique ID (4 chars)
+	"YouTube Arena",                         // Plugin name
+	2,                                       // API major version number
+	1,                                       // API minor version number
+	1,                                       // Plugin major version number
+	0,                                       // Plugin minor version number
+	FF_SOURCE,                               // Plugin type
+	"Plays YouTube videos and live streams", // Plugin description
+	"YouTube Arena by Tiago Ventura - libmpv + yt-dlp" // About
+);
+
+static const char vertexShaderCode[] = R"(#version 410 core
+layout( location = 0 ) in vec4 vPosition;
+layout( location = 1 ) in vec2 vUV;
+out vec2 uv;
+void main()
+{
+	gl_Position = vPosition;
+	uv = vUV;
+}
+)";
+
+static const char fragmentShaderCode[] = R"(#version 410 core
+uniform sampler2D frame;
+in vec2 uv;
+out vec4 fragColor;
+void main()
+{
+	fragColor = texture( frame, uv );
+}
+)";
+
+static const int kHeights[] = { 360, 480, 720, 1080, 1440, 2160, 0 };
+
+YouTubeArena::YouTubeArena()
+{
+	SetMinInputs( 0 );
+	SetMaxInputs( 0 );
+
+	SetParamInfo( PT_URL, "URL", FF_TYPE_TEXT, "" );
+	SetParamInfo( PT_RELOAD, "Reload", FF_TYPE_EVENT, false );
+	SetParamInfo( PT_PLAY, "Play", FF_TYPE_BOOLEAN, true );
+	SetParamInfo( PT_LOOP, "Loop", FF_TYPE_BOOLEAN, true );
+	SetParamInfo( PT_RESTART, "Restart", FF_TYPE_EVENT, false );
+	SetParamInfo( PT_POSITION, "Seek", FF_TYPE_STANDARD, 0.0f );
+	SetParamInfo( PT_SPEED, "Speed", FF_TYPE_STANDARD, 1.0f );
+	SetParamRange( PT_SPEED, 0.1f, 4.0f );
+	SetParamInfo( PT_VOLUME, "Volume", FF_TYPE_STANDARD, 1.0f );
+	SetParamInfo( PT_MUTE, "Mute", FF_TYPE_BOOLEAN, false );
+
+	SetOptionParamInfo( PT_QUALITY, "Quality", 7, 3.0f );
+	SetParamElementInfo( PT_QUALITY, 0, "360p", 0.0f );
+	SetParamElementInfo( PT_QUALITY, 1, "480p", 1.0f );
+	SetParamElementInfo( PT_QUALITY, 2, "720p", 2.0f );
+	SetParamElementInfo( PT_QUALITY, 3, "1080p", 3.0f );
+	SetParamElementInfo( PT_QUALITY, 4, "1440p", 4.0f );
+	SetParamElementInfo( PT_QUALITY, 5, "4K", 5.0f );
+	SetParamElementInfo( PT_QUALITY, 6, "Best", 6.0f );
+
+	SetOptionParamInfo( PT_FIT, "Fit", 3, 0.0f );
+	SetParamElementInfo( PT_FIT, 0, "Fit", 0.0f );
+	SetParamElementInfo( PT_FIT, 1, "Fill", 1.0f );
+	SetParamElementInfo( PT_FIT, 2, "Stretch", 2.0f );
+
+	SetParamInfo( PT_FLIP, "Flip Vertical", FF_TYPE_BOOLEAN, false );
+
+	SetOptionParamInfo( PT_HWDEC, "HW Decode", 3, 1.0f );
+	SetParamElementInfo( PT_HWDEC, 0, "Off", 0.0f );
+	SetParamElementInfo( PT_HWDEC, 1, "Auto (copy)", 1.0f );
+	SetParamElementInfo( PT_HWDEC, 2, "Auto (zero-copy)", 2.0f );
+
+	SetParamInfo( PT_UPDATE_YTDLP, "Update yt-dlp", FF_TYPE_EVENT, false );
+	SetParamInfo( PT_COMPATIBLE, "Compatible Render", FF_TYPE_BOOLEAN, false );
+}
+
+YouTubeArena::~YouTubeArena()
+{
+}
+
+int YouTubeArena::MaxHeight() const
+{
+	int i = (int)std::lround( quality );
+	if( i < 0 || i > 6 )
+		i = 3;
+	return kHeights[ i ];
+}
+
+FFResult YouTubeArena::InitGL( const FFGLViewportStruct* vp )
+{
+	if( !shader.Compile( vertexShaderCode, fragmentShaderCode ) || !quad.Initialise() )
+	{
+		DeInitGL();
+		return FF_FAIL;
+	}
+	{
+		ScopedShaderBinding binding( shader.GetGLID() );
+		textureLocation = shader.FindUniform( "frame" );
+	}
+
+	std::string error;
+	if( !player.Startup( error ) )
+	{
+		std::string msg = "YouTube Arena: " + error + " (log: " + yta::LogFilePath() + ")";
+		yta::Log( msg );
+		FFGLLog::LogToHost( msg.c_str() );
+	}
+	else
+	{
+		FFGLLog::LogToHost( ( "YouTube Arena: log file " + yta::LogFilePath() ).c_str() );
+	}
+	hasFrame = false;
+	return CFFGLPlugin::InitGL( vp );
+}
+
+FFResult YouTubeArena::DeInitGL()
+{
+	player.Shutdown();
+	fbo.Release();
+	shader.FreeGLResources();
+	quad.Release();
+	textureLocation = -1;
+	hasFrame        = false;
+	return FF_SUCCESS;
+}
+
+void YouTubeArena::ResetGLState( GLuint hostFBO )
+{
+	// mpv leaves its own GL state behind; FFGL requires the default state.
+	glBindFramebuffer( GL_FRAMEBUFFER, hostFBO );
+	glViewport( currentViewport.x, currentViewport.y, currentViewport.width, currentViewport.height );
+	glUseProgram( 0 );
+	glBindVertexArray( 0 );
+	glBindBuffer( GL_ARRAY_BUFFER, 0 );
+	glBindBuffer( GL_PIXEL_UNPACK_BUFFER, 0 );
+	glBindBuffer( GL_PIXEL_PACK_BUFFER, 0 );
+	glBindBuffer( GL_UNIFORM_BUFFER, 0 );
+	for( GLuint i = 0; i < 16; ++i )
+	{
+		glActiveTexture( GL_TEXTURE0 + i );
+		glBindTexture( GL_TEXTURE_2D, 0 );
+		glBindTexture( GL_TEXTURE_RECTANGLE, 0 );
+		glBindTexture( GL_TEXTURE_3D, 0 );
+		glBindSampler( i, 0 );
+	}
+	glActiveTexture( GL_TEXTURE0 );
+	glDisable( GL_BLEND );
+	glBlendFunc( GL_ONE, GL_ZERO );
+	glBlendEquation( GL_FUNC_ADD );
+	glDisable( GL_SCISSOR_TEST );
+	glDisable( GL_DEPTH_TEST );
+	glDisable( GL_CULL_FACE );
+	glDisable( GL_FRAMEBUFFER_SRGB );
+	glColorMask( GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE );
+	glPixelStorei( GL_UNPACK_ALIGNMENT, 4 );
+	glPixelStorei( GL_UNPACK_ROW_LENGTH, 0 );
+	glPixelStorei( GL_PACK_ALIGNMENT, 4 );
+	glPixelStorei( GL_PACK_ROW_LENGTH, 0 );
+}
+
+FFResult YouTubeArena::ProcessOpenGL( ProcessOpenGLStruct* pGL )
+{
+	GLuint hostFBO = pGL ? pGL->HostFBO : 0;
+	GLsizei w      = (GLsizei)currentViewport.width;
+	GLsizei h      = (GLsizei)currentViewport.height;
+	if( w <= 0 || h <= 0 )
+		return FF_SUCCESS;
+
+	bool force = false;
+	if( fbo.GetGLID() == 0 || (GLsizei)fbo.GetWidth() != w || (GLsizei)fbo.GetHeight() != h )
+	{
+		fbo.Release();
+		if( !fbo.Initialise( w, h, GL_RGBA8 ) )
+			return FF_FAIL;
+		glBindFramebuffer( GL_FRAMEBUFFER, fbo.GetGLID() );
+		glClearColor( 0.0f, 0.0f, 0.0f, 0.0f );
+		glClear( GL_COLOR_BUFFER_BIT );
+		glBindFramebuffer( GL_FRAMEBUFFER, hostFBO );
+		force = hasFrame;// redraw the current frame at the new size
+	}
+
+	force = force || ( forceRedraw && hasFrame );
+	forceRedraw = false;
+
+	if( player.IsRunning() )
+	{
+		// FLIP_Y=1 makes mpv render with OpenGL's bottom-left origin, which is
+		// what Resolume expects from a texture.
+		if( player.Render( fbo.GetGLID(), w, h, !flip, force ) )
+			hasFrame = true;
+		ResetGLState( hostFBO );
+	}
+
+	if( !hasFrame )
+		return FF_SUCCESS;// nothing loaded yet: transparent output
+
+	// Copy our frame into the host framebuffer. A blit is the cheapest path;
+	// multisampled host framebuffers cannot be blit targets, so those get a
+	// textured quad instead.
+	GLint hostSamples = 0;
+	glGetIntegerv( GL_SAMPLE_BUFFERS, &hostSamples );
+	if( hostSamples == 0 )
+	{
+		glBindFramebuffer( GL_READ_FRAMEBUFFER, fbo.GetGLID() );
+		glBindFramebuffer( GL_DRAW_FRAMEBUFFER, hostFBO );
+		glBlitFramebuffer( 0, 0, w, h,
+		                   currentViewport.x, currentViewport.y, currentViewport.x + w, currentViewport.y + h,
+		                   GL_COLOR_BUFFER_BIT, GL_NEAREST );
+		glBindFramebuffer( GL_FRAMEBUFFER, hostFBO );
+		return FF_SUCCESS;
+	}
+
+	ScopedShaderBinding shaderBinding( shader.GetGLID() );
+	ScopedSamplerActivation activateSampler( 0 );
+	Scoped2DTextureBinding textureBinding( fbo.GetTextureInfo().Handle );
+	glUniform1i( textureLocation, 0 );
+	quad.Draw();
+	return FF_SUCCESS;
+}
+
+static bool Rising( float& last, float value )
+{
+	bool fire = value > 0.5f && last <= 0.5f;
+	last      = value;
+	return fire;
+}
+
+FFResult YouTubeArena::SetFloatParameter( unsigned int index, float value )
+{
+	switch( index )
+	{
+	case PT_RELOAD:
+		if( Rising( lastReload, value ) )
+			player.Reload();
+		break;
+	case PT_PLAY:
+		play = value > 0.5f;
+		player.SetPaused( !play );
+		break;
+	case PT_LOOP:
+		loop = value > 0.5f;
+		player.SetLoop( loop );
+		break;
+	case PT_RESTART:
+		if( Rising( lastRestart, value ) )
+			player.Restart();
+		break;
+	case PT_POSITION:
+		if( std::fabs( value - position ) > 0.0001f )
+		{
+			position = value;
+			player.SeekPercent( value * 100.0 );
+		}
+		break;
+	case PT_SPEED:
+		if( value != speed )
+		{
+			speed = value;
+			player.SetSpeed( value );
+		}
+		break;
+	case PT_VOLUME:
+		if( value != volume )
+		{
+			volume = value;
+			player.SetVolume( value );
+		}
+		break;
+	case PT_MUTE:
+		mute = value > 0.5f;
+		player.SetMute( mute );
+		break;
+	case PT_QUALITY:
+		if( value != quality )
+		{
+			quality = value;
+			if( !url.empty() )
+				player.Open( url, MaxHeight() );
+		}
+		break;
+	case PT_FIT:
+		fit = value;
+		player.SetFit( (yta::FitMode)(int)std::lround( value ) );
+		break;
+	case PT_FLIP:
+		if( ( value > 0.5f ) != flip )
+		{
+			flip        = value > 0.5f;
+			forceRedraw = true;// re-render even when paused
+		}
+		break;
+	case PT_HWDEC:
+		hwdecode = value;
+		player.SetHwDecode( (yta::HwDecode)(int)std::lround( value ) );
+		break;
+	case PT_UPDATE_YTDLP:
+		if( Rising( lastUpdate, value ) )
+			player.UpdateYtDlp();
+		break;
+	case PT_COMPATIBLE:
+		if( ( value > 0.5f ) != compatible )
+		{
+			compatible  = value > 0.5f;
+			forceRedraw = true;
+			player.SetCompatibleRender( compatible );
+		}
+		break;
+	default:
+		return FF_FAIL;
+	}
+	return FF_SUCCESS;
+}
+
+float YouTubeArena::GetFloatParameter( unsigned int index )
+{
+	switch( index )
+	{
+	case PT_RELOAD:
+		return lastReload;
+	case PT_PLAY:
+		return play ? 1.0f : 0.0f;
+	case PT_LOOP:
+		return loop ? 1.0f : 0.0f;
+	case PT_RESTART:
+		return lastRestart;
+	case PT_POSITION:
+		return position;
+	case PT_SPEED:
+		return speed;
+	case PT_VOLUME:
+		return volume;
+	case PT_MUTE:
+		return mute ? 1.0f : 0.0f;
+	case PT_QUALITY:
+		return quality;
+	case PT_FIT:
+		return fit;
+	case PT_FLIP:
+		return flip ? 1.0f : 0.0f;
+	case PT_HWDEC:
+		return hwdecode;
+	case PT_UPDATE_YTDLP:
+		return lastUpdate;
+	case PT_COMPATIBLE:
+		return compatible ? 1.0f : 0.0f;
+	}
+	return 0.0f;
+}
+
+FFResult YouTubeArena::SetTextParameter( unsigned int index, const char* value )
+{
+	if( index != PT_URL )
+		return FF_FAIL;
+	std::string newUrl = value ? value : "";
+	if( newUrl != url )
+	{
+		url = newUrl;
+		player.Open( url, MaxHeight() );
+	}
+	return FF_SUCCESS;
+}
+
+char* YouTubeArena::GetTextParameter( unsigned int index )
+{
+	if( index == PT_URL )
+		return const_cast< char* >( url.c_str() );
+	return CFFGLPlugin::GetTextParameter( index );
+}
+
+char* YouTubeArena::GetParameterDisplay( unsigned int index )
+{
+	char buffer[ 64 ];
+	switch( index )
+	{
+	case PT_SPEED:
+		std::snprintf( buffer, sizeof( buffer ), "%.2fx", speed );
+		break;
+	case PT_VOLUME:
+		std::snprintf( buffer, sizeof( buffer ), "%d%%", (int)std::lround( volume * 100.0f ) );
+		break;
+	case PT_POSITION:
+		std::snprintf( buffer, sizeof( buffer ), "%.1f%%", position * 100.0f );
+		break;
+	default:
+		return CFFGLPlugin::GetParameterDisplay( index );
+	}
+	displayBuffer = buffer;
+	return const_cast< char* >( displayBuffer.c_str() );
+}
