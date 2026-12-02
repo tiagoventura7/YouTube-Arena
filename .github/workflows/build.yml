@@ -93,6 +93,18 @@ jobs:
           chmod u+w "$FW/libmpv.2.dylib"
           install_name_tool -id @loader_path/libmpv.2.dylib "$FW/libmpv.2.dylib"
           dylibbundler -of -b -x "$FW/libmpv.2.dylib" -d "$FW" -p @loader_path/ -s "$(brew --prefix)/lib" < /dev/null
+          # dylibbundler can add the same LC_RPATH several times; dyld refuses such a
+          # library ("duplicate LC_RPATH"), so keep a single copy of each rpath.
+          for f in "$FW"/*.dylib; do
+            otool -l "$f" | awk '/cmd LC_RPATH/{getline; getline; print $2}' | sort | uniq -d | while read -r rp; do
+              n=$(otool -l "$f" | awk '/cmd LC_RPATH/{getline; getline; print $2}' | grep -cx "$rp")
+              for _ in $(seq 2 "$n"); do install_name_tool -delete_rpath "$rp" "$f"; done
+            done
+          done
+          echo "--- duplicate rpaths left (must be empty):"
+          for f in "$FW"/*.dylib; do
+            if otool -l "$f" | awk '/cmd LC_RPATH/{getline; getline; print $2}' | sort | uniq -d | grep .; then echo "$f"; exit 1; fi
+          done
           echo "--- leftover references outside the bundle (must be empty):"
           if otool -L "$FW"/*.dylib | grep -E "^\s+(/opt/homebrew|/usr/local|@rpath)"; then exit 1; fi
           echo "--- bundled $(ls "$FW" | wc -l) libraries, $(du -sh "$FW" | cut -f1)"
@@ -118,6 +130,7 @@ jobs:
           build/Release/test_host build/Release/YouTubeArena.bundle/Contents/MacOS/YouTubeArena "$PWD/test.mp4" 5 local.ppm rb
           cat ~/Library/Logs/YouTubeArena.log
           grep "libmpv loaded from .*Contents/Frameworks" ~/Library/Logs/YouTubeArena.log
+          if grep "Could not load" ~/Library/Logs/YouTubeArena.log; then exit 1; fi
 
       - name: Smoke test - YouTube (informative, datacenter IPs are often blocked)
         continue-on-error: true
