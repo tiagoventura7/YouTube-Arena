@@ -46,6 +46,9 @@ std::string LogFilePathForDisplay();
 void Log( const std::string& msg );
 void LogF( const char* fmt, ... );
 
+/// Text currently on the system clipboard (UTF-8), or "" if none.
+std::string ReadClipboardText();
+
 // ---------------------------------------------------------------------------
 // OpenGL
 // ---------------------------------------------------------------------------

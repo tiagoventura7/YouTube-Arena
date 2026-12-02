@@ -1,5 +1,6 @@
 #pragma once
 #include <FFGLSDK.h>
+#include <mutex>
 #include <string>
 
 #include "Player.h"
@@ -26,6 +27,7 @@ private:
 	int MaxHeight() const;
 	void ResetGLState( GLuint hostFBO );
 	void DrawStatus( GLsizei w, GLsizei h );
+	void SyncUrl();
 
 	yta::Player player;
 
@@ -46,7 +48,11 @@ private:
 	bool forceRedraw      = false;
 
 	// parameter values
-	std::string url;
+	std::mutex urlMutex;
+	std::string url;         // last value set by the host
+	std::string urlReturned; // stable copy for GetTextParameter
+	std::string openedUrl;   // what the player was last asked to open
+	int openedHeight = -1;
 	bool play          = true;
 	bool loop          = true;
 	bool mute          = false;
@@ -62,5 +68,6 @@ private:
 	float lastReload   = 0.0f;
 	float lastRestart  = 0.0f;
 	float lastUpdate   = 0.0f;
+	float lastPaste    = 0.0f;
 	std::string displayBuffer;
 };

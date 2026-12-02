@@ -118,7 +118,7 @@ static std::string FirstErrorLine( const std::string& output )
 // ===========================================================================
 Player::Player()
 {
-	SetStatus( "Cola um link do YouTube no parâmetro URL", false );
+	SetStatus( "Cola um link do YouTube no parâmetro URL (ou copia-o e carrega em Paste URL)", false );
 }
 
 void Player::SetStatus( const std::string& text, bool isError )
@@ -262,8 +262,7 @@ bool Player::Startup( std::string& error )
 	worker     = std::thread( &Player::WorkerLoop, this );
 
 	Post( [ this ]( mpv_handle* h ) { ApplyAll( h ); } );
-	if( !s.url.empty() )
-		StartResolve( ++generation, s.url, s.maxHeight );
+	// The plugin calls Open() from its render loop once we are running.
 
 	LogF( "Player started (yt-dlp: %s, deno: %s)", ytdlp.empty() ? "NOT FOUND" : ytdlp.c_str(),
 	      deno.empty() ? "not found" : deno.c_str() );
@@ -620,7 +619,7 @@ void Player::Open( const std::string& url, int maxHeight )
 		return;// Startup() will open it
 	if( Trim( url ).empty() )
 	{
-		SetStatus( "Cola um link do YouTube no parâmetro URL", false );
+		SetStatus( "Cola um link do YouTube no parâmetro URL (ou copia-o e carrega em Paste URL)", false );
 		StopJob( resolveJob );
 		Post( [ this ]( mpv_handle* h ) { Command( h, { "stop" } ); } );
 		return;

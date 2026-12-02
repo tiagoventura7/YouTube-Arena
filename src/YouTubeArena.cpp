@@ -27,6 +27,7 @@ enum ParamIndex : FFUInt32
 	PT_UPDATE_YTDLP,
 	PT_COMPATIBLE,
 	PT_COOKIES,
+	PT_PASTE,
 };
 
 static CFFGLPluginInfo PluginInfo(
@@ -112,6 +113,8 @@ YouTubeArena::YouTubeArena()
 	SetParamElementInfo( PT_COOKIES, 3, "Safari", 3.0f );
 	SetParamElementInfo( PT_COOKIES, 4, "Edge", 4.0f );
 	SetParamElementInfo( PT_COOKIES, 5, "Brave", 5.0f );
+
+	SetParamInfo( PT_PASTE, "Paste URL", FF_TYPE_EVENT, false );
 
 	static bool loggedOnce = false;
 	if( !loggedOnce )
@@ -320,6 +323,9 @@ FFResult YouTubeArena::InitGL( const FFGLViewportStruct* vp )
 		textureLocation = shader.FindUniform( "frame" );
 	}
 
+	yta::LogF( "[%p] InitGL", (void*)this );
+	openedUrl.clear();
+	openedHeight = -1;
 	std::string error;
 	if( !player.Startup( error ) )
 	{
@@ -408,6 +414,8 @@ FFResult YouTubeArena::ProcessOpenGL( ProcessOpenGLStruct* pGL )
 	force = force || ( forceRedraw && hasFrame );
 	forceRedraw = false;
 
+	SyncUrl();
+
 	if( player.IsRunning() )
 	{
 		// FLIP_Y=1 makes mpv render with OpenGL's bottom-left origin, which is
@@ -449,6 +457,30 @@ FFResult YouTubeArena::ProcessOpenGL( ProcessOpenGLStruct* pGL )
 	}
 	DrawStatus( w, h );
 	return FF_SUCCESS;
+}
+
+/// Opens the URL / quality the host last set, if the player is not already on it.
+/// Done here, on the render thread, so a URL that arrives from another thread or
+/// while mpv is still starting can never be lost.
+void YouTubeArena::SyncUrl()
+{
+	if( !player.IsRunning() )
+		return;
+	std::string current;
+	{
+		std::lock_guard< std::mutex > lock( urlMutex );
+		current = url;
+	}
+	int height = MaxHeight();
+	if( current == openedUrl && height == openedHeight )
+		return;
+	bool urlChanged = current != openedUrl;
+	openedUrl       = current;
+	openedHeight    = height;
+	if( !urlChanged && current.empty() )
+		return;// quality changed with nothing loaded
+	yta::LogF( "[%p] opening \"%s\" (max height %d)", (void*)this, current.c_str(), height );
+	player.Open( current, height );
 }
 
 static bool Rising( float& last, float value )
@@ -504,12 +536,7 @@ FFResult YouTubeArena::SetFloatParameter( unsigned int index, float value )
 		player.SetMute( mute );
 		break;
 	case PT_QUALITY:
-		if( value != quality )
-		{
-			quality = value;
-			if( !url.empty() )
-				player.Open( url, MaxHeight() );
-		}
+		quality = value;// re-resolved from ProcessOpenGL (see SyncUrl)
 		break;
 	case PT_FIT:
 		fit = value;
@@ -529,6 +556,21 @@ FFResult YouTubeArena::SetFloatParameter( unsigned int index, float value )
 	case PT_UPDATE_YTDLP:
 		if( Rising( lastUpdate, value ) )
 			player.UpdateYtDlp();
+		break;
+	case PT_PASTE:
+		if( Rising( lastPaste, value ) )
+		{
+			std::string clip = yta::ReadClipboardText();
+			size_t a         = clip.find_first_not_of( " \t\r\n" );
+			size_t b         = clip.find_last_not_of( " \t\r\n" );
+			clip             = a == std::string::npos ? std::string() : clip.substr( a, b - a + 1 );
+			yta::LogF( "[%p] Paste URL from clipboard: \"%s\"", (void*)this, clip.c_str() );
+			if( !clip.empty() && clip.find( '\n' ) == std::string::npos && clip.size() < 4096 )
+			{
+				std::lock_guard< std::mutex > lock( urlMutex );
+				url = clip;
+			}
+		}
 		break;
 	case PT_COOKIES:
 	{
@@ -588,6 +630,8 @@ float YouTubeArena::GetFloatParameter( unsigned int index )
 		return compatible ? 1.0f : 0.0f;
 	case PT_COOKIES:
 		return cookies;
+	case PT_PASTE:
+		return lastPaste;
 	}
 	return 0.0f;
 }
@@ -597,18 +641,20 @@ FFResult YouTubeArena::SetTextParameter( unsigned int index, const char* value )
 	if( index != PT_URL )
 		return FF_FAIL;
 	std::string newUrl = value ? value : "";
-	if( newUrl != url )
-	{
-		url = newUrl;
-		player.Open( url, MaxHeight() );
-	}
+	std::lock_guard< std::mutex > lock( urlMutex );
+	yta::LogF( "[%p] URL parameter set: \"%s\"", (void*)this, newUrl.c_str() );
+	url = newUrl;// opened from ProcessOpenGL (see SyncUrl)
 	return FF_SUCCESS;
 }
 
 char* YouTubeArena::GetTextParameter( unsigned int index )
 {
 	if( index == PT_URL )
-		return const_cast< char* >( url.c_str() );
+	{
+		std::lock_guard< std::mutex > lock( urlMutex );
+		urlReturned = url;
+		return const_cast< char* >( urlReturned.c_str() );
+	}
 	return CFFGLPlugin::GetTextParameter( index );
 }
 

@@ -395,6 +395,37 @@ void LogF( const char* fmt, ... )
 }
 
 // ===========================================================================
+// Clipboard
+// ===========================================================================
+std::string ReadClipboardText()
+{
+#if defined( _WIN32 )
+	std::string text;
+	for( int attempt = 0; attempt < 5 && !OpenClipboard( nullptr ); ++attempt )
+		Sleep( 10 );// another app may hold it for a moment
+	if( HANDLE h = GetClipboardData( CF_UNICODETEXT ) )
+	{
+		if( const wchar_t* w = (const wchar_t*)GlobalLock( h ) )
+		{
+			text = Narrow( w );
+			GlobalUnlock( h );
+		}
+	}
+	CloseClipboard();
+	return text;
+#elif defined( __APPLE__ )
+	ChildProcess p;
+	std::string err, out;
+	if( !p.Start( { "/usr/bin/pbpaste" }, err ) )
+		return std::string();
+	p.ReadAllAndWait( out, 5 );
+	return out;
+#else
+	return std::string();
+#endif
+}
+
+// ===========================================================================
 // OpenGL proc address
 // ===========================================================================
 void* GetGLProcAddress( void* /*ctx*/, const char* name )

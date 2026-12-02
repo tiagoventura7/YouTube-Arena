@@ -58,7 +58,8 @@ Arrastar **YouTube Arena** para uma clip e colar o link no parâmetro **URL**. A
 
 | Parâmetro | Função |
 |---|---|
-| URL | Link a reproduzir. Mudar o texto carrega o novo vídeo. |
+| URL | Link a reproduzir. Mudar o texto (e carregar em Enter) carrega o novo vídeo. |
+| Paste URL | Lê o link da área de transferência: copia o link no browser e carrega neste botão. |
 | Reload | Volta a resolver o link (os URLs do YouTube expiram ao fim de algumas horas). |
 | Play | Play / pausa. |
 | Loop | Repetir no fim. Desligado fica parado no último frame. |

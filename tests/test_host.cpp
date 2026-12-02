@@ -160,10 +160,20 @@ int main( int argc, char** argv )
 	}
 
 	SetFloat( m, inst, 9, 0.0f );// Quality 360p: quick to start
+	// TEST_URL_DELAY_FRAMES=N: paste the URL only after N frames, from another
+	// thread (like typing it in Resolume's UI while the clip is already playing).
+	const char* delayEnv  = std::getenv( "TEST_URL_DELAY_FRAMES" );
+	const int urlDelay    = delayEnv ? std::atoi( delayEnv ) : 0;
 	SetParam p{ 0, {} };
 	p.value.PointerValue = (void*)url;
-	in.PointerValue      = &p;
-	m( FF_SET_PARAMETER, in, inst );
+	auto setUrl          = [ & ]() {
+		FFMixed arg;
+		arg.PointerValue = &p;
+		m( FF_SET_PARAMETER, arg, inst );
+	};
+	std::thread uiThread;
+	if( urlDelay == 0 )
+		setUrl();
 
 	std::vector< unsigned char > img( (size_t)W * H * 4 );
 	ProcessGL pgl{ 0, nullptr, fbo };
@@ -171,8 +181,11 @@ int main( int argc, char** argv )
 	bool matched    = false;
 	int frames      = seconds * 30;
 	double meanLum  = 0;
+	frames += urlDelay;
 	for( int i = 0; i < frames; ++i )
 	{
+		if( urlDelay > 0 && i == urlDelay )
+			uiThread = std::thread( setUrl );
 		glBindFramebuffer( GL_FRAMEBUFFER, fbo );
 		glViewport( 0, 0, W, H );
 		glClearColor( 0, 0, 0, 0 );
@@ -232,6 +245,8 @@ int main( int argc, char** argv )
 		std::fclose( f );
 	}
 
+	if( uiThread.joinable() )
+		uiThread.join();
 	in.PointerValue = nullptr;
 	m( FF_DEINSTANTIATE_GL, in, inst );
 	m( FF_DEINITIALISE, zero, nullptr );
