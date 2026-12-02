@@ -40,6 +40,11 @@ const MpvApi& GetMpv()
 	static std::once_flag once;
 	std::call_once( once, []() {
 		std::string errors;
+#if defined( __APPLE__ )
+		// Downloaded zips mark everything as quarantined; dlopen of the bundled
+		// libmpv (and its dependencies) can be refused because of that.
+		ClearQuarantineInDir( HelpersDir() + "/../Frameworks" );
+#endif
 		for( const auto& candidate : LibMpvCandidates() )
 		{
 			// Bare names (Linux) are left to the system loader; full paths must exist.

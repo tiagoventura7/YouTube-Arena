@@ -25,6 +25,7 @@ public:
 private:
 	int MaxHeight() const;
 	void ResetGLState( GLuint hostFBO );
+	void DrawStatus( GLsizei w, GLsizei h );
 
 	yta::Player player;
 
@@ -32,6 +33,15 @@ private:
 	ffglex::FFGLScreenQuad quad;
 	ffglex::FFGLFBO fbo;
 	GLint textureLocation = -1;
+
+	// on-screen status message
+	GLuint statusTexture        = 0;
+	GLsizei statusTexW          = 0;
+	GLsizei statusTexH          = 0;
+	uint64_t statusDrawnVersion = ~0ull;
+	GLsizei statusDrawnW        = 0;
+	GLsizei statusDrawnH        = 0;
+	bool statusVisible          = false;
 	bool hasFrame         = false;
 	bool forceRedraw      = false;
 

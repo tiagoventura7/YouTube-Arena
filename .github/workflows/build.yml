@@ -71,26 +71,70 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Install libmpv and tools
+        run: brew install mpv dylibbundler
+
       - name: Configure (universal arm64 + x86_64, macOS 10.15+)
-        run: cmake -S . -B build -G Xcode -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+        run: cmake -S . -B build -G Xcode -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DYTA_BUILD_TEST_HOST=ON
 
       - name: Build
         run: cmake --build build --config Release
 
-      - name: Bundle yt-dlp and sign
+      - name: Bundle libmpv, yt-dlp, deno and sign
         run: |
           set -euo pipefail
           B=build/Release/YouTubeArena.bundle
-          mkdir -p "$B/Contents/Resources"
+          FW="$B/Contents/Frameworks"; RES="$B/Contents/Resources"
+          mkdir -p "$FW" "$RES" deps
+
+          # libmpv + every dependency, rewritten to load from Contents/Frameworks (Apple Silicon).
+          # Intel Macs fall back to Homebrew's libmpv.
+          cp -L "$(brew --prefix)/lib/libmpv.2.dylib" "$FW/"
+          chmod u+w "$FW/libmpv.2.dylib"
+          install_name_tool -id @loader_path/libmpv.2.dylib "$FW/libmpv.2.dylib"
+          dylibbundler -of -b -x "$FW/libmpv.2.dylib" -d "$FW" -p @loader_path/ -s "$(brew --prefix)/lib" < /dev/null
+          echo "--- leftover references outside the bundle (must be empty):"
+          if otool -L "$FW"/*.dylib | grep -E "^\s+(/opt/homebrew|/usr/local|@rpath)"; then exit 1; fi
+          echo "--- bundled $(ls "$FW" | wc -l) libraries, $(du -sh "$FW" | cut -f1)"
+
           gh release download --repo yt-dlp/yt-dlp --pattern "yt-dlp_macos" --dir deps
-          cp deps/yt-dlp_macos "$B/Contents/Resources/yt-dlp"
-          chmod +x "$B/Contents/Resources/yt-dlp"
-          cp THIRD_PARTY_NOTICES.md "$B/Contents/Resources/"
-          codesign --force --sign - "$B/Contents/Resources/yt-dlp"
-          codesign --force --deep --sign - "$B"
+          cp deps/yt-dlp_macos "$RES/yt-dlp"
+          gh release download --repo denoland/deno --pattern "deno-aarch64-apple-darwin.zip" --dir deps
+          unzip -o -q deps/deno-aarch64-apple-darwin.zip -d "$RES"
+          chmod +x "$RES/yt-dlp" "$RES/deno"
+          cp THIRD_PARTY_NOTICES.md "$RES/"
+
+          for f in "$FW"/*.dylib "$RES/yt-dlp" "$RES/deno"; do codesign --force --sign - "$f"; done
+          codesign --force --sign - "$B"
+          codesign --verify --deep --strict "$B" && echo "signature OK"
           lipo -info "$B/Contents/MacOS/YouTubeArena"
-          mkdir -p pkg && cp -R "$B" pkg/ && cp README.md pkg/LEIA-ME.md
+          du -sh "$B"
+
+      - name: Smoke test - local video through the bundled libmpv
+        run: |
+          set -euo pipefail
+          ffmpeg -loglevel error -y -f lavfi -i "color=c=blue:s=320x240:d=5:r=30,drawbox=x=0:y=0:w=320:h=120:color=red:t=fill" \
+            -c:v libx264 -pix_fmt yuv420p test.mp4
+          build/Release/test_host build/Release/YouTubeArena.bundle/Contents/MacOS/YouTubeArena "$PWD/test.mp4" 5 local.ppm rb
+          cat ~/Library/Logs/YouTubeArena.log
+          grep "libmpv loaded from .*Contents/Frameworks" ~/Library/Logs/YouTubeArena.log
+
+      - name: Smoke test - YouTube (informative, datacenter IPs are often blocked)
+        continue-on-error: true
+        run: |
+          set +e
+          build/Release/test_host build/Release/YouTubeArena.bundle/Contents/MacOS/YouTubeArena \
+            "https://www.youtube.com/watch?v=aqz-KE-bpKQ" 60 youtube.ppm
+          rc=$?
+          cat ~/Library/Logs/YouTubeArena.log
+          exit $rc
+
+      - name: Package
+        run: |
+          set -euo pipefail
+          mkdir -p pkg && cp -R build/Release/YouTubeArena.bundle pkg/ && cp README.md pkg/LEIA-ME.md
           ditto -c -k --keepParent pkg YouTubeArena-macOS.zip
+          ls -la YouTubeArena-macOS.zip
 
       - uses: actions/upload-artifact@v4
         with:

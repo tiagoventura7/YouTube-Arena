@@ -69,6 +69,10 @@ public:
 	void SetCompatibleRender( bool on );
 	void UpdateYtDlp();
 
+	/// Short user-facing status ("" when playing normally). Thread-safe.
+	/// `isError` tells whether it should be shown as an error.
+	std::string GetStatus( bool& isError, uint64_t& version ) const;
+
 	// -- rendering (GL thread) ----------------------------------------------
 	/// Renders into `fbo` if mpv has a new frame (or if `force` is set).
 	/// Returns true when something was drawn. GL state is NOT restored.
@@ -96,6 +100,7 @@ private:
 		std::mutex mutex;// guards `process`
 	};
 
+	void SetStatus( const std::string& text, bool isError );
 	void Post( std::function< void( mpv_handle* ) > fn );
 	void WorkerLoop();
 	void HandleEvent( mpv_event* ev );
@@ -122,6 +127,11 @@ private:
 	std::atomic< bool > stopWorker{ false };
 	std::mutex queueMutex;
 	std::deque< std::function< void( mpv_handle* ) > > queue;
+
+	mutable std::mutex statusMutex;
+	std::string statusText;
+	bool statusIsError     = false;
+	uint64_t statusVersion = 0;
 
 	std::atomic< uint64_t > generation{ 0 };
 	BackgroundJob resolveJob;

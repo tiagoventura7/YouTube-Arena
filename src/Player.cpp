@@ -84,11 +84,61 @@ static std::string NormalizeUrl( const std::string& raw )
 	return url;
 }
 
+/// First meaningful line of yt-dlp's output, for the on-screen message.
+static std::string FirstErrorLine( const std::string& output )
+{
+	std::istringstream lines( output );
+	std::string line, first;
+	while( std::getline( lines, line ) )
+	{
+		line = Trim( line );
+		if( line.empty() )
+			continue;
+		if( line.rfind( "ERROR:", 0 ) == 0 )
+		{
+			// Drop yt-dlp's "please report this issue..." boilerplate.
+			for( const char* tail : { "; please report", ". Please report", "; Confirm you are" } )
+			{
+				size_t pos = line.find( tail );
+				if( pos != std::string::npos )
+					line.erase( pos );
+			}
+			if( line.size() > 200 )
+				line = line.substr( 0, 197 ) + "...";
+			return line;
+		}
+		if( first.empty() )
+			first = line;
+	}
+	return first;
+}
+
 // ===========================================================================
 // Player
 // ===========================================================================
 Player::Player()
 {
+	SetStatus( "Cola um link do YouTube no parâmetro URL", false );
+}
+
+void Player::SetStatus( const std::string& text, bool isError )
+{
+	std::lock_guard< std::mutex > lock( statusMutex );
+	if( text == statusText && isError == statusIsError )
+		return;
+	statusText    = text;
+	statusIsError = isError;
+	++statusVersion;
+	if( !text.empty() )
+		LogF( "Status%s: %s", isError ? " (ERROR)" : "", text.c_str() );
+}
+
+std::string Player::GetStatus( bool& isError, uint64_t& version ) const
+{
+	std::lock_guard< std::mutex > lock( statusMutex );
+	isError = statusIsError;
+	version = statusVersion;
+	return statusText;
 }
 
 Player::~Player()
@@ -110,6 +160,8 @@ bool Player::Startup( std::string& error )
 	if( !mpv->ok )
 	{
 		error = mpv->error;
+		SetStatus( "libmpv não encontrado. Mac: brew install mpv. Windows: falta a pasta YouTubeArena ao lado da DLL.",
+		           true );
 		return false;
 	}
 
@@ -150,6 +202,12 @@ bool Player::Startup( std::string& error )
 	opt( "audio-display", "no" );
 	// We never block the GL thread waiting for a frame's display time.
 	opt( "video-timing-offset", "0" );
+	// Cheap bilinear scalers: Resolume composites and scales the result again
+	// anyway, it keeps the GPU cost per clip low, and the LUT-based default
+	// scalers rendered black frames on some (software) GL drivers in testing.
+	opt( "scale", "bilinear" );
+	opt( "dscale", "bilinear" );
+	opt( "cscale", "bilinear" );
 
 	std::string ytdlp = FindYtDlp();
 	std::string deno  = FindDeno();
@@ -174,6 +232,7 @@ bool Player::Startup( std::string& error )
 	if( rc < 0 )
 	{
 		error = std::string( "mpv_initialize failed: " ) + mpv->mpv_error_string( rc );
+		SetStatus( "Erro ao iniciar o mpv: " + std::string( mpv->mpv_error_string( rc ) ), true );
 		mpv->mpv_terminate_destroy( handle );
 		handle = nullptr;
 		return false;
@@ -191,6 +250,7 @@ bool Player::Startup( std::string& error )
 	if( rc < 0 )
 	{
 		error         = std::string( "mpv_render_context_create failed: " ) + mpv->mpv_error_string( rc );
+		SetStatus( "Erro OpenGL do mpv: " + std::string( mpv->mpv_error_string( rc ) ), true );
 		renderContext = nullptr;
 		mpv->mpv_terminate_destroy( handle );
 		handle = nullptr;
@@ -291,12 +351,23 @@ void Player::HandleEvent( mpv_event* ev )
 	}
 	case MPV_EVENT_FILE_LOADED:
 		Log( "mpv: file loaded, playing" );
+		SetStatus( "", false );
 		break;
 	case MPV_EVENT_END_FILE:
 	{
 		auto* end = (mpv_event_end_file*)ev->data;
 		if( end->reason == MPV_END_FILE_REASON_ERROR )
+		{
 			LogF( "mpv: playback error: %s", mpv->mpv_error_string( end->error ) );
+			bool alreadyError;
+			{
+				std::lock_guard< std::mutex > lock( statusMutex );
+				alreadyError = statusIsError;
+			}
+			if( !alreadyError )// a yt-dlp error explains more than mpv's
+				SetStatus( std::string( "Não foi possível abrir o vídeo: " ) + mpv->mpv_error_string( end->error ),
+				           true );
+		}
 		break;
 	}
 	default:
@@ -387,6 +458,8 @@ void Player::LoadOnWorker( mpv_handle* h, uint64_t gen, const std::string& video
 		}
 		SetProp( h, "ytdl-format", FormatSelector( maxHeight ) );
 	}
+	if( !useYtdlHook )
+		SetStatus( "A abrir o vídeo...", false );// keep a yt-dlp error visible otherwise
 	Command( h, { "loadfile", video.c_str(), "replace" } );
 }
 
@@ -426,67 +499,92 @@ void Player::StartResolve( uint64_t gen, std::string rawUrl, int maxHeight )
 			return;
 		}
 
-		std::string ytdlp = FindYtDlp();
-		if( ytdlp.empty() )
+		std::vector< std::string > candidates = FindYtDlpCandidates();
+		if( candidates.empty() )
 		{
 			Log( "yt-dlp not found - trying mpv directly. Put yt-dlp next to the plugin (see README)." );
+			SetStatus( "yt-dlp não encontrado - a tentar abrir diretamente...", false );
 			loadDirect( false );
 			return;
 		}
 
-		std::vector< std::string > args = { ytdlp, "--no-playlist", "--no-warnings", "--no-progress", "-f",
-			                                FormatSelector( maxHeight ), "-g" };
 		std::string deno = FindDeno();
 		if( !deno.empty() )
-		{
-			args.push_back( "--js-runtimes" );
-			args.push_back( "deno:" + deno );
-		}
-		args.push_back( url );
+			ClearQuarantine( deno );
+		else
+			Log( "deno not found: YouTube may fail (yt-dlp needs a JavaScript runtime)" );
 
-		LogF( "Resolving %s (max height %d)...", url.c_str(), maxHeight );
-		auto process = std::make_shared< ChildProcess >();
+		SetStatus( "A obter o vídeo do YouTube...", false );
+		std::string lastError;
+		for( const std::string& ytdlp : candidates )
 		{
-			std::lock_guard< std::mutex > lock( resolveJob.mutex );
-			resolveJob.process = process;
-		}
-		std::string err;
-		if( !process->Start( args, err ) )
-		{
-			LogF( "Could not start yt-dlp: %s", err.c_str() );
-			loadDirect( true );
-			return;
-		}
-		std::string output;
-		int code = process->ReadAllAndWait( output, 90 );
-		if( gen != generation.load() )
-			return;
+			ClearQuarantine( ytdlp );
+			std::vector< std::string > args = { ytdlp, "--no-playlist", "--no-warnings", "--no-progress", "-f",
+				                                FormatSelector( maxHeight ), "-g" };
+			if( !deno.empty() )
+			{
+				args.push_back( "--js-runtimes" );
+				args.push_back( "deno:" + deno );
+			}
+			args.push_back( url );
 
-		std::vector< std::string > urls;
-		std::string other;
-		std::istringstream lines( output );
-		std::string line;
-		while( std::getline( lines, line ) )
-		{
-			line = Trim( line );
-			if( line.rfind( "http", 0 ) == 0 )
-				urls.push_back( line );
-			else if( !line.empty() )
-				other += line + "\n";
-		}
-		if( !other.empty() )
-			LogF( "yt-dlp says:\n%s", other.c_str() );
+			LogF( "Resolving %s with %s (max height %d)...", url.c_str(), ytdlp.c_str(), maxHeight );
+			auto process = std::make_shared< ChildProcess >();
+			{
+				std::lock_guard< std::mutex > lock( resolveJob.mutex );
+				resolveJob.process = process;
+			}
+			std::string err;
+			if( !process->Start( args, err ) )
+			{
+				LogF( "Could not start %s: %s", ytdlp.c_str(), err.c_str() );
+				lastError = "não foi possível executar o yt-dlp (" + err + ")";
+				continue;
+			}
+			std::string output;
+			int code = process->ReadAllAndWait( output, 90 );
+			if( gen != generation.load() )
+				return;
 
-		if( code != 0 || urls.empty() )
-		{
-			LogF( "yt-dlp failed (exit %d) - falling back to mpv's ytdl hook", code );
-			loadDirect( true );
-			return;
+			std::vector< std::string > urls;
+			std::string other;
+			std::istringstream lines( output );
+			std::string line;
+			while( std::getline( lines, line ) )
+			{
+				line = Trim( line );
+				if( line.rfind( "http", 0 ) == 0 )
+					urls.push_back( line );
+				else if( !line.empty() )
+					other += line + "\n";
+			}
+			if( !other.empty() )
+				LogF( "yt-dlp says:\n%s", other.c_str() );
+
+			if( code == 0 && !urls.empty() )
+			{
+				std::string video = urls[ 0 ];
+				std::string audio = urls.size() > 1 ? urls[ 1 ] : std::string();
+				LogF( "Resolved: %zu stream(s)", urls.size() );
+				Post( [ this, gen, video, audio ]( mpv_handle* h ) { LoadOnWorker( h, gen, video, audio, false ); } );
+				return;
+			}
+
+			LogF( "%s failed (exit %d)", ytdlp.c_str(), code );
+			if( code < 0 || other.empty() )
+			{
+				// Killed (e.g. blocked by macOS) or produced nothing: try the next one.
+				lastError = "o yt-dlp foi bloqueado ou terminou sem resposta (" + ytdlp + ")";
+				continue;
+			}
+			// A real answer from yt-dlp (video unavailable, sign-in required...): stop here.
+			lastError = FirstErrorLine( other );
+			break;
 		}
-		std::string video = urls[ 0 ];
-		std::string audio = urls.size() > 1 ? urls[ 1 ] : std::string();
-		LogF( "Resolved: %zu stream(s)", urls.size() );
-		Post( [ this, gen, video, audio ]( mpv_handle* h ) { LoadOnWorker( h, gen, video, audio, false ); } );
+
+		LogF( "yt-dlp could not resolve the link - falling back to mpv's ytdl hook" );
+		SetStatus( "yt-dlp: " + lastError, true );
+		loadDirect( true );
 	} );
 }
 
@@ -505,6 +603,7 @@ void Player::Open( const std::string& url, int maxHeight )
 		return;// Startup() will open it
 	if( Trim( url ).empty() )
 	{
+		SetStatus( "Cola um link do YouTube no parâmetro URL", false );
 		StopJob( resolveJob );
 		Post( [ this ]( mpv_handle* h ) { Command( h, { "stop" } ); } );
 		return;
@@ -618,6 +717,7 @@ void Player::UpdateYtDlp()
 			Log( "Update yt-dlp: yt-dlp not found" );
 			return;
 		}
+		ClearQuarantine( ytdlp );
 		auto process = std::make_shared< ChildProcess >();
 		{
 			std::lock_guard< std::mutex > lock( updateJob.mutex );

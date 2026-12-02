@@ -8,6 +8,7 @@ if(APPLE)
 endif()
 
 project(YouTubeArena VERSION 1.0.0 LANGUAGES CXX)
+set(YTA_VERSION_STRING "1.0.0-beta.2")
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -45,11 +46,13 @@ set(SOURCES
     src/MpvApi.h
     src/Platform.cpp
     src/Platform.h
+    src/StatusFont.h
     ${FFGL_LIB}/FFGLSDK.cpp
 )
 
 add_library(YouTubeArena MODULE ${SOURCES})
 
+target_compile_definitions(YouTubeArena PRIVATE YTA_VERSION="${YTA_VERSION_STRING}")
 target_include_directories(YouTubeArena PRIVATE
     ${FFGL_LIB}
     ${CMAKE_CURRENT_SOURCE_DIR}/third_party/mpv/include
@@ -86,4 +89,19 @@ else()
     find_package(Threads REQUIRED)
     target_link_libraries(YouTubeArena PRIVATE GLEW::GLEW OpenGL::GL Threads::Threads ${CMAKE_DL_LIBS})
     set_target_properties(YouTubeArena PROPERTIES PREFIX "")
+endif()
+
+# ---------------------------------------------------------------------------
+# Optional offscreen FFGL host for smoke tests (macOS / Linux)
+# ---------------------------------------------------------------------------
+option(YTA_BUILD_TEST_HOST "Build the offscreen FFGL test host" OFF)
+if(YTA_BUILD_TEST_HOST AND NOT WIN32)
+    add_executable(test_host tests/test_host.cpp)
+    target_compile_features(test_host PRIVATE cxx_std_17)
+    if(APPLE)
+        target_link_libraries(test_host PRIVATE ${OPENGL_FRAMEWORK})
+    else()
+        find_package(OpenGL REQUIRED COMPONENTS OpenGL EGL)
+        target_link_libraries(test_host PRIVATE GLEW::GLEW OpenGL::OpenGL OpenGL::EGL ${CMAKE_DL_LIBS})
+    endif()
 endif()

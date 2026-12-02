@@ -18,19 +18,31 @@ std::string HelpersDir();
 
 /// Candidate locations for libmpv, in search order.
 std::vector< std::string > LibMpvCandidates();
+/// Existing yt-dlp executables, in order of preference.
+std::vector< std::string > FindYtDlpCandidates();
 /// First existing yt-dlp executable (or empty).
 std::string FindYtDlp();
 /// First existing deno executable (or empty). Used as yt-dlp's JS runtime.
 std::string FindDeno();
 
 bool FileExists( const std::string& path );
+/// macOS: removes the com.apple.quarantine attribute (no-op elsewhere), so
+/// helpers shipped inside a downloaded zip are allowed to run / load.
+void ClearQuarantine( const std::string& path );
+/// macOS: ClearQuarantine on every file directly inside `dir`.
+void ClearQuarantineInDir( const std::string& dir );
+/// Full path of the plugin binary itself.
+std::string PluginPath();
 std::string GetEnv( const char* name );
 
 // ---------------------------------------------------------------------------
 // Logging (file + Resolume log)
 // ---------------------------------------------------------------------------
 /// Log file: %TEMP%\YouTubeArena.log  /  ~/Library/Logs/YouTubeArena.log
+/// (falls back to the temp folder if that cannot be written).
 std::string LogFilePath();
+/// Short, user-facing form of LogFilePath() (uses ~ on macOS).
+std::string LogFilePathForDisplay();
 void Log( const std::string& msg );
 void LogF( const char* fmt, ... );
 

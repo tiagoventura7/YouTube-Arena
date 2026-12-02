@@ -21,7 +21,12 @@
 #	include <spawn.h>
 #	include <sys/stat.h>
 #	include <sys/wait.h>
+#	include <dirent.h>
+#	include <pwd.h>
 #	include <unistd.h>
+#	if defined( __APPLE__ )
+#		include <sys/xattr.h>
+#	endif
 extern char** environ;
 #endif
 
@@ -95,6 +100,54 @@ static std::string ModulePath()
 	if( dladdr( (void*)&AnchorFunction, &info ) && info.dli_fname )
 		return info.dli_fname;
 	return std::string();
+#endif
+}
+
+std::string PluginPath()
+{
+	return ModulePath();
+}
+
+void ClearQuarantine( const std::string& path )
+{
+#if defined( __APPLE__ )
+	removexattr( path.c_str(), "com.apple.quarantine", XATTR_NOFOLLOW );
+#else
+	(void)path;
+#endif
+}
+
+void ClearQuarantineInDir( const std::string& dir )
+{
+#if defined( __APPLE__ )
+	DIR* d = opendir( dir.c_str() );
+	if( !d )
+		return;
+	while( dirent* e = readdir( d ) )
+	{
+		if( e->d_name[ 0 ] == '.' )
+			continue;
+		ClearQuarantine( dir + "/" + e->d_name );
+	}
+	closedir( d );
+#else
+	(void)dir;
+#endif
+}
+
+static std::string HomeDir()
+{
+#if defined( _WIN32 )
+	return GetEnv( "USERPROFILE" );
+#else
+	std::string home = GetEnv( "HOME" );
+	if( home.empty() )
+	{
+		if( passwd* pw = getpwuid( getuid() ) )
+			if( pw->pw_dir )
+				home = pw->pw_dir;
+	}
+	return home;
 #endif
 }
 
@@ -179,7 +232,7 @@ std::vector< std::string > LibMpvCandidates()
 	return c;
 }
 
-std::string FindYtDlp()
+std::vector< std::string > FindYtDlpCandidates()
 {
 	std::vector< std::string > c;
 	std::string env = GetEnv( "YTARENA_YTDLP" );
@@ -199,7 +252,17 @@ std::string FindYtDlp()
 	c.push_back( "/usr/local/bin/yt-dlp" );
 	c.push_back( "/usr/bin/yt-dlp" );
 #endif
-	return FirstExisting( c );
+	std::vector< std::string > existing;
+	for( const auto& p : c )
+		if( FileExists( p ) )
+			existing.push_back( p );
+	return existing;
+}
+
+std::string FindYtDlp()
+{
+	auto c = FindYtDlpCandidates();
+	return c.empty() ? std::string() : c.front();
 }
 
 std::string FindDeno()
@@ -211,14 +274,17 @@ std::string FindDeno()
 	std::string dir = HelpersDir();
 #if defined( _WIN32 )
 	c.push_back( Join( dir, "deno.exe" ) );
-	std::string profile = GetEnv( "USERPROFILE" );
+	std::string profile = HomeDir();
 	if( !profile.empty() )
 		c.push_back( profile + "\\.deno\\bin\\deno.exe" );
 #else
+#	if !defined( __APPLE__ ) || defined( __arm64__ ) || defined( __aarch64__ )
+	// The deno shipped in the macOS bundle is arm64-only; Intel Macs use Homebrew's.
 	c.push_back( Join( dir, "deno" ) );
+#	endif
 	c.push_back( "/opt/homebrew/bin/deno" );
 	c.push_back( "/usr/local/bin/deno" );
-	std::string home = GetEnv( "HOME" );
+	std::string home = HomeDir();
 	if( !home.empty() )
 		c.push_back( home + "/.deno/bin/deno" );
 #endif
@@ -228,17 +294,44 @@ std::string FindDeno()
 // ===========================================================================
 // Logging
 // ===========================================================================
-std::string LogFilePath()
+static std::string TempDir()
 {
 #if defined( _WIN32 )
 	wchar_t buffer[ MAX_PATH + 1 ];
 	DWORD len = GetTempPathW( MAX_PATH + 1, buffer );
-	return Join( Narrow( std::wstring( buffer, len ) ), "YouTubeArena.log" );
-#elif defined( __APPLE__ )
-	return GetEnv( "HOME" ) + "/Library/Logs/YouTubeArena.log";
+	return Narrow( std::wstring( buffer, len ) );
 #else
-	return "/tmp/YouTubeArena.log";
+	return "/tmp";
 #endif
+}
+
+static std::string& ActiveLogPath()
+{
+	static std::string path;
+	return path;
+}
+
+std::string LogFilePath()
+{
+	std::string& active = ActiveLogPath();
+	if( !active.empty() )
+		return active;
+#if defined( __APPLE__ )
+	return HomeDir() + "/Library/Logs/YouTubeArena.log";
+#else
+	return Join( TempDir(), "YouTubeArena.log" );
+#endif
+}
+
+std::string LogFilePathForDisplay()
+{
+	std::string path = LogFilePath();
+#if defined( __APPLE__ )
+	std::string home = HomeDir();
+	if( !home.empty() && path.compare( 0, home.size(), home ) == 0 )
+		return "~" + path.substr( home.size() );
+#endif
+	return path;
 }
 
 static std::mutex& LogMutex()
@@ -247,18 +340,29 @@ static std::mutex& LogMutex()
 	return m;
 }
 
-static FILE* OpenLogFile()
+static FILE* OpenFile( const std::string& path, const char* mode )
 {
-	static bool firstOpen = true;
-	std::string path      = LogFilePath();
-	// Start a fresh log for every Resolume session.
-	const char* mode = firstOpen ? "w" : "a";
-	firstOpen        = false;
 #if defined( _WIN32 )
 	return _wfopen( Widen( path ).c_str(), Widen( mode ).c_str() );
 #else
 	return fopen( path.c_str(), mode );
 #endif
+}
+
+static FILE* OpenLogFile()
+{
+	static bool firstOpen = true;
+	// Start a fresh log for every Resolume session.
+	const char* mode = firstOpen ? "w" : "a";
+	firstOpen        = false;
+	FILE* f          = OpenFile( LogFilePath(), mode );
+	if( !f && ActiveLogPath().empty() )
+	{
+		// Preferred location not writable: fall back to the temp folder.
+		ActiveLogPath() = Join( TempDir(), "YouTubeArena.log" );
+		f               = OpenFile( ActiveLogPath(), mode );
+	}
+	return f;
 }
 
 void Log( const std::string& msg )
