@@ -1,6 +1,7 @@
 #include "Platform.h"
 
 #include <cerrno>
+#include <clocale>
 #include <chrono>
 #include <cstdarg>
 #include <cstdio>
@@ -392,6 +393,39 @@ void LogF( const char* fmt, ... )
 	std::vsnprintf( buffer, sizeof( buffer ), fmt, args );
 	va_end( args );
 	Log( buffer );
+}
+
+// ===========================================================================
+// Locale
+// ===========================================================================
+std::string EnsureCNumericLocale()
+{
+	std::string report;
+	auto fix = [ &report ]( const char* who, char* ( *setloc )( int, const char* ) ) {
+		const char* before = setloc( LC_NUMERIC, nullptr );
+		std::string was    = before ? before : "(null)";
+		if( was == "C" || was == "C.UTF-8" )
+		{
+			report += std::string( who ) + "=C ";
+			return;
+		}
+		setloc( LC_NUMERIC, "C" );
+		const char* after = setloc( LC_NUMERIC, nullptr );
+		report += std::string( who ) + ": " + was + " -> " + ( after ? after : "(null)" ) + " ";
+	};
+	fix( "plugin", &std::setlocale );
+#if defined( _WIN32 )
+	typedef char* ( __cdecl * SetLocaleFn )( int, const char* );
+	for( const wchar_t* dll : { L"ucrtbase.dll", L"msvcrt.dll" } )
+	{
+		HMODULE h = GetModuleHandleW( dll );// only CRTs that are already loaded
+		if( !h )
+			continue;
+		if( auto fn = (SetLocaleFn)GetProcAddress( h, "setlocale" ) )
+			fix( Narrow( dll ).c_str(), fn );
+	}
+#endif
+	return report;
 }
 
 // ===========================================================================

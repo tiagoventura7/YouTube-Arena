@@ -127,7 +127,8 @@ jobs:
           set -euo pipefail
           ffmpeg -loglevel error -y -f lavfi -i "color=c=blue:s=320x240:d=5:r=30,drawbox=x=0:y=0:w=320:h=120:color=red:t=fill" \
             -c:v libx264 -pix_fmt yuv420p test.mp4
-          build/Release/test_host build/Release/YouTubeArena.bundle/Contents/MacOS/YouTubeArena "$PWD/test.mp4" 5 local.ppm rb
+          # Portuguese decimal-comma locale, like Resolume on a Portuguese system
+          TEST_LOCALE=pt_PT.UTF-8 build/Release/test_host build/Release/YouTubeArena.bundle/Contents/MacOS/YouTubeArena "$PWD/test.mp4" 5 local.ppm rb
           cat ~/Library/Logs/YouTubeArena.log
           grep "libmpv loaded from .*Contents/Frameworks" ~/Library/Logs/YouTubeArena.log
           if grep "Could not load" ~/Library/Logs/YouTubeArena.log; then exit 1; fi

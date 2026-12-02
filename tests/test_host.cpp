@@ -10,6 +10,7 @@
 // Exit code 0 = a video frame was rendered (and matched the expectation).
 #include <algorithm>
 #include <chrono>
+#include <clocale>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -116,6 +117,14 @@ int main( int argc, char** argv )
 	const int seconds      = std::atoi( argv[ 3 ] );
 	const char* outPath    = argv[ 4 ];
 	const bool expectRB    = argc > 5;
+
+	// TEST_LOCALE=pt_PT.UTF-8: run with a decimal-comma locale like a host on a
+	// Portuguese system (libmpv refuses to start unless LC_NUMERIC is "C").
+	if( const char* loc = std::getenv( "TEST_LOCALE" ) )
+	{
+		const char* got = std::setlocale( LC_ALL, loc );
+		std::printf( "locale: %s (LC_NUMERIC=%s)\n", got ? got : "FAILED", std::setlocale( LC_NUMERIC, nullptr ) );
+	}
 
 	if( !CreateContext() )
 	{

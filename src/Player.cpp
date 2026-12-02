@@ -165,10 +165,12 @@ bool Player::Startup( std::string& error )
 		return false;
 	}
 
+	LogF( "Numeric locale: %s", EnsureCNumericLocale().c_str() );
 	handle = mpv->mpv_create();
 	if( !handle )
 	{
-		error = "mpv_create failed";
+		error = "mpv_create failed (numeric locale is not \"C\"?)";
+		SetStatus( "Erro ao criar o mpv (formato numérico do sistema). Envia o log.", true );
 		return false;
 	}
 
