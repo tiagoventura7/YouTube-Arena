@@ -58,6 +58,7 @@ private:
 	float quality      = 3.0f;// 1080p
 	float fit          = 0.0f;
 	float hwdecode     = 1.0f;// auto-copy
+	float cookies      = 0.0f;// none
 	float lastReload   = 0.0f;
 	float lastRestart  = 0.0f;
 	float lastUpdate   = 0.0f;

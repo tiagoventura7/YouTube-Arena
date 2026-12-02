@@ -527,6 +527,16 @@ void Player::StartResolve( uint64_t gen, std::string rawUrl, int maxHeight )
 				args.push_back( "--js-runtimes" );
 				args.push_back( "deno:" + deno );
 			}
+			std::string cookies;
+			{
+				std::lock_guard< std::mutex > lock( stateMutex );
+				cookies = state.cookiesBrowser;
+			}
+			if( !cookies.empty() )
+			{
+				args.push_back( "--cookies-from-browser" );
+				args.push_back( cookies );
+			}
 			args.push_back( url );
 
 			LogF( "Resolving %s with %s (max height %d)...", url.c_str(), ytdlp.c_str(), maxHeight );
@@ -580,6 +590,12 @@ void Player::StartResolve( uint64_t gen, std::string rawUrl, int maxHeight )
 			}
 			// A real answer from yt-dlp (video unavailable, sign-in required...): stop here.
 			lastError = FirstErrorLine( other );
+			if( other.find( "confirm you" ) != std::string::npos && other.find( "not a bot" ) != std::string::npos )
+				lastError = "o YouTube pediu a verificação anti-bot. Escolhe o teu browser no parâmetro Cookies "
+				            "(com sessão iniciada no YouTube) e carrega em Reload.";
+			else if( other.find( "cookies" ) != std::string::npos && other.find( "rror" ) != std::string::npos &&
+			         other.find( "browser" ) != std::string::npos )
+				lastError = "não foi possível ler os cookies do browser escolhido: " + lastError;
 			break;
 		}
 
@@ -706,6 +722,22 @@ void Player::SetCompatibleRender( bool on )
 		state.compatible = on;
 	}
 	Post( [ this, on ]( mpv_handle* h ) { SetProp( h, "gpu-dumb-mode", on ? "yes" : "no" ); } );
+}
+
+void Player::SetCookiesBrowser( const std::string& browser )
+{
+	std::string url;
+	int maxHeight;
+	{
+		std::lock_guard< std::mutex > lock( stateMutex );
+		if( state.cookiesBrowser == browser )
+			return;
+		state.cookiesBrowser = browser;
+		url                  = state.url;
+		maxHeight            = state.maxHeight;
+	}
+	if( !Trim( url ).empty() )
+		Open( url, maxHeight );
 }
 
 void Player::UpdateYtDlp()

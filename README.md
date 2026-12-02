@@ -72,6 +72,7 @@ Arrastar **YouTube Arena** para uma clip e colar o link no parâmetro **URL**. A
 | HW Decode | Off, Auto (copy) — predefinido e mais compatível — ou Auto (zero-copy). |
 | Update yt-dlp | Atualiza o yt-dlp incluído (Windows). Usar quando o YouTube deixar de funcionar. |
 | Compatible Render | Renderizador mpv simplificado: mais leve e resolve imagem preta em alguns drivers. |
+| Cookies | Browser cuja sessão do YouTube o yt-dlp usa (Chrome, Firefox, Safari, Edge, Brave). Só é preciso se aparecer o erro da verificação anti-bot. |
 
 ## Problemas
 
@@ -87,6 +88,9 @@ O log fica em:
 
 - **Imagem transparente, nada acontece** → ver o log. Normalmente o libmpv ou o yt-dlp não foram encontrados.
 - **Imagem preta com som** → ligar **Compatible Render** ou pôr **HW Decode** em Off.
+- **"O YouTube pediu a verificação anti-bot"** → em **Cookies**, escolher um browser onde tenhas sessão iniciada no
+  YouTube e carregar em **Reload**. No Mac, o Chrome pede autorização no Porta-chaves; o Safari exige dar ao
+  Resolume "Acesso total ao disco" em Definições do Sistema → Privacidade e segurança.
 - **O YouTube deixou de funcionar** → carregar em **Update yt-dlp** (Windows) ou `brew upgrade yt-dlp deno`
   (no Mac, substituir também `Contents/Resources/yt-dlp` pela versão nova ou apagá-lo para usar o do Homebrew).
 

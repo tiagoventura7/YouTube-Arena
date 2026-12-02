@@ -26,6 +26,7 @@ enum ParamIndex : FFUInt32
 	PT_HWDEC,
 	PT_UPDATE_YTDLP,
 	PT_COMPATIBLE,
+	PT_COOKIES,
 };
 
 static CFFGLPluginInfo PluginInfo(
@@ -103,6 +104,14 @@ YouTubeArena::YouTubeArena()
 
 	SetParamInfo( PT_UPDATE_YTDLP, "Update yt-dlp", FF_TYPE_EVENT, false );
 	SetParamInfo( PT_COMPATIBLE, "Compatible Render", FF_TYPE_BOOLEAN, false );
+
+	SetOptionParamInfo( PT_COOKIES, "Cookies", 6, 0.0f );
+	SetParamElementInfo( PT_COOKIES, 0, "None", 0.0f );
+	SetParamElementInfo( PT_COOKIES, 1, "Chrome", 1.0f );
+	SetParamElementInfo( PT_COOKIES, 2, "Firefox", 2.0f );
+	SetParamElementInfo( PT_COOKIES, 3, "Safari", 3.0f );
+	SetParamElementInfo( PT_COOKIES, 4, "Edge", 4.0f );
+	SetParamElementInfo( PT_COOKIES, 5, "Brave", 5.0f );
 
 	static bool loggedOnce = false;
 	if( !loggedOnce )
@@ -521,6 +530,16 @@ FFResult YouTubeArena::SetFloatParameter( unsigned int index, float value )
 		if( Rising( lastUpdate, value ) )
 			player.UpdateYtDlp();
 		break;
+	case PT_COOKIES:
+	{
+		static const char* browsers[] = { "", "chrome", "firefox", "safari", "edge", "brave" };
+		int i                         = (int)std::lround( value );
+		if( i < 0 || i > 5 )
+			i = 0;
+		cookies = (float)i;
+		player.SetCookiesBrowser( browsers[ i ] );
+		break;
+	}
 	case PT_COMPATIBLE:
 		if( ( value > 0.5f ) != compatible )
 		{
@@ -567,6 +586,8 @@ float YouTubeArena::GetFloatParameter( unsigned int index )
 		return lastUpdate;
 	case PT_COMPATIBLE:
 		return compatible ? 1.0f : 0.0f;
+	case PT_COOKIES:
+		return cookies;
 	}
 	return 0.0f;
 }

@@ -67,6 +67,9 @@ public:
 	/// Simple single-pass renderer (mpv gpu-dumb-mode): lighter, and works around
 	/// drivers that show black frames with the full pipeline.
 	void SetCompatibleRender( bool on );
+	/// Browser whose cookies yt-dlp uses ("" = none): chrome, firefox, safari, edge, brave.
+	/// Re-resolves the current link.
+	void SetCookiesBrowser( const std::string& browser );
 	void UpdateYtDlp();
 
 	/// Short user-facing status ("" when playing normally). Thread-safe.
@@ -91,6 +94,7 @@ private:
 		FitMode fit       = FitMode::Fit;
 		HwDecode hwdecode = HwDecode::AutoCopy;
 		bool compatible   = false;
+		std::string cookiesBrowser;
 	};
 
 	struct BackgroundJob
