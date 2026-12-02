@@ -65,7 +65,7 @@ jobs:
 
 
   macos:
-    runs-on: macos-latest
+    runs-on: macos-15
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
