@@ -36,20 +36,16 @@ Por baixo usa:
 
 1. Descarregar `YouTubeArena-macOS.zip` e copiar `YouTubeArena.bundle` para
    `~/Documents/Resolume Arena/Extra Effects/`.
-2. Tirar a quarentena (o plugin não é assinado pela Apple):
+2. Tirar a quarentena (o plugin não é assinado pela Apple), no Terminal:
 
    ```sh
    xattr -dr com.apple.quarantine ~/Documents/Resolume\ Arena/Extra\ Effects/YouTubeArena.bundle
    ```
-3. Instalar o libmpv e o Deno (o yt-dlp já vem dentro do bundle):
+3. Reiniciar o Resolume.
 
-   ```sh
-   brew install mpv deno
-   ```
-
-   Alternativa sem Homebrew: instalar o [IINA](https://iina.io) em `/Applications` — o plugin tenta usar o libmpv que
-   vem dentro do IINA. Para o Deno: `curl -fsSL https://deno.land/install.sh | sh`.
-4. Reiniciar o Resolume.
+Em **Macs Apple Silicon (M1…M5) com macOS 15 ou mais recente** o bundle já traz tudo: libmpv, yt-dlp e Deno. Em **Macs Intel** o bundle traz o
+yt-dlp, mas o libmpv e o Deno têm de vir do Homebrew (`brew install mpv deno`) ou, para o libmpv, do
+[IINA](https://iina.io) instalado em `/Applications`.
 
 ## Utilização
 
@@ -79,10 +75,15 @@ Arrastar **YouTube Arena** para uma clip e colar o link no parâmetro **URL**. A
 
 ## Problemas
 
-Cada instância escreve um log em:
+Quando alguma coisa corre mal, o plugin escreve a mensagem **no próprio output**, numa barra em baixo, com o caminho
+do log. Durante o carregamento mostra "A obter o vídeo do YouTube…" e "A abrir o vídeo…".
 
-- Windows: `%TEMP%\YouTubeArena.log`
-- macOS: `~/Library/Logs/YouTubeArena.log`
+O log fica em:
+
+- Windows: `%TEMP%\YouTubeArena.log` (escrever isto na barra de endereço do Explorador)
+- macOS: `~/Library/Logs/YouTubeArena.log` — a pasta `Library` está oculta no Finder. Abrir com
+  `open ~/Library/Logs/YouTubeArena.log` no Terminal, ou no Finder: menu **Ir → Ir para a pasta…** e colar
+  `~/Library/Logs`.
 
 - **Imagem transparente, nada acontece** → ver o log. Normalmente o libmpv ou o yt-dlp não foram encontrados.
 - **Imagem preta com som** → ligar **Compatible Render** ou pôr **HW Decode** em Off.
