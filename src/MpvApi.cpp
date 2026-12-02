@@ -56,6 +56,7 @@ const MpvApi& GetMpv()
 			if( !lib )
 			{
 				errors += candidate + ": " + err + "\n";
+				LogF( "Could not load %s: %s", candidate.c_str(), err.c_str() );
 				continue;
 			}
 			api.error.clear();

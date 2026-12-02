@@ -208,6 +208,7 @@ bool Player::Startup( std::string& error )
 	opt( "scale", "bilinear" );
 	opt( "dscale", "bilinear" );
 	opt( "cscale", "bilinear" );
+	opt( "correct-downscaling", "no" );
 
 	std::string ytdlp = FindYtDlp();
 	std::string deno  = FindDeno();
