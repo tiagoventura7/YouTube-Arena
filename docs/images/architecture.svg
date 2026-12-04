@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 420" width="1200" height="420" font-family="Helvetica, Arial, sans-serif" font-size="18">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#8b949e"/>
+    </marker>
+    <style>
+      .box{fill:#161b22;stroke:#30363d;stroke-width:2}
+      .hl{fill:#1f2a37;stroke:#d63384;stroke-width:2.5}
+      .t{fill:#e6edf3;font-weight:700}
+      .s{fill:#8b949e;font-size:15}
+      .l{stroke:#8b949e;stroke-width:2;fill:none;marker-end:url(#a)}
+      .lt{fill:#8b949e;font-size:14}
+    </style>
+  </defs>
+  <rect width="1200" height="420" fill="#0d1117"/>
+
+  <rect class="box" x="30" y="150" width="200" height="110" rx="12"/>
+  <text class="t" x="130" y="195" text-anchor="middle">Resolume Arena</text>
+  <text class="s" x="130" y="222" text-anchor="middle">parâmetro URL,</text>
+  <text class="s" x="130" y="242" text-anchor="middle">Play, Seek, Quality…</text>
+
+  <rect class="hl" x="320" y="120" width="260" height="170" rx="12"/>
+  <text class="t" x="450" y="160" text-anchor="middle">YouTube Arena</text>
+  <text class="s" x="450" y="186" text-anchor="middle">plugin FFGL (fonte)</text>
+  <text class="s" x="450" y="222" text-anchor="middle">thread de render: só mpv_render_*</text>
+  <text class="s" x="450" y="244" text-anchor="middle">thread de comandos mpv</text>
+  <text class="s" x="450" y="266" text-anchor="middle">thread do yt-dlp</text>
+
+  <rect class="box" x="680" y="30" width="230" height="100" rx="12"/>
+  <text class="t" x="795" y="72" text-anchor="middle">yt-dlp + Deno</text>
+  <text class="s" x="795" y="98" text-anchor="middle">link → URLs dos streams</text>
+
+  <rect class="box" x="680" y="270" width="230" height="110" rx="12"/>
+  <text class="t" x="795" y="312" text-anchor="middle">libmpv</text>
+  <text class="s" x="795" y="338" text-anchor="middle">descodifica (HW opcional)</text>
+  <text class="s" x="795" y="358" text-anchor="middle">e desenha em OpenGL</text>
+
+  <rect class="box" x="990" y="150" width="180" height="110" rx="12"/>
+  <text class="t" x="1080" y="195" text-anchor="middle">YouTube</text>
+  <text class="s" x="1080" y="222" text-anchor="middle">vídeo + áudio</text>
+  <text class="s" x="1080" y="242" text-anchor="middle">(streams separados)</text>
+
+  <path class="l" d="M230 205 L318 205"/>
+  <text class="lt" x="274" y="195" text-anchor="middle">parâmetros</text>
+  <path class="l" d="M580 160 C 630 120, 640 85, 678 82"/>
+  <text class="lt" x="612" y="152">resolve o link</text>
+  <path class="l" d="M910 80 C 960 90, 990 130, 1040 148"/>
+  <path class="l" d="M1040 262 C 1000 300, 960 320, 912 322"/>
+  <text class="lt" x="960" y="330">streams</text>
+  <path class="l" d="M678 325 C 630 320, 600 300, 560 292"/>
+  <text class="lt" x="575" y="335">frames na textura</text>
+  <path class="l" d="M320 250 C 280 280, 250 275, 232 248"/>
+  <text class="lt" x="226" y="300">imagem da clip</text>
+</svg>

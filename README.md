@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/images/banner.svg" alt="YouTube Arena" width="100%"></p>
+
 # YouTube Arena
 
 Plugin FFGL (fonte de vídeo) para o **Resolume Arena / Avenue 7** que reproduz vídeos do YouTube — e diretos, e
@@ -10,6 +12,22 @@ Por baixo usa:
   hardware opcional);
 - **yt-dlp** para transformar o link do YouTube nos URLs reais dos streams (vídeo e áudio separados, até 4K);
 - **Deno**, o runtime de JavaScript de que o yt-dlp precisa hoje para o YouTube.
+
+## Como fica
+
+O plugin desenha o vídeo diretamente na clip, com a resolução da composição. Quando há algo a dizer, mostra uma
+barra em baixo, no próprio output:
+
+<p align="center"><img src="docs/images/playing.png" alt="Vídeo a tocar no output do plugin" width="640"></p>
+
+| Estado | Barra no output |
+|---|---|
+| Sem link | <img src="docs/images/status-hint.png" alt="Cola um link do YouTube" width="560"> |
+| A carregar | <img src="docs/images/status-loading.png" alt="A obter o vídeo do YouTube" width="560"> |
+| Erro (ex.: verificação anti-bot) | <img src="docs/images/status-error.png" alt="Erro com instruções e caminho do log" width="560"> |
+
+<sub>Capturas reais do output do plugin, geradas pelo host FFGL de teste do repositório (`tests/test_host.cpp`) com um
+vídeo de teste; o padrão de xadrez é a zona transparente.</sub>
 
 ## Instalação
 
@@ -116,6 +134,8 @@ O GitHub Actions (`.github/workflows/build.yml`) compila as duas plataformas a c
 e o Deno nos pacotes. Criar uma tag `v1.0.0` publica uma Release com os dois zips.
 
 ## Arquitetura
+
+<p align="center"><img src="docs/images/architecture.svg" alt="Diagrama: Resolume, plugin, yt-dlp + Deno, YouTube e libmpv" width="100%"></p>
 
 - `src/YouTubeArena.cpp` — plugin FFGL: parâmetros, FBO próprio, cópia para o framebuffer do Resolume.
 - `src/Player.cpp` — uma instância mpv por clip. Os comandos ao mpv correm numa thread própria (o thread de render do

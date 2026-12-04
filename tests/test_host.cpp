@@ -148,7 +148,9 @@ int main( int argc, char** argv )
 	FFMixed zero{};
 	m( FF_INITIALISE_V2, zero, nullptr );
 
-	const int W = 640, H = 360;
+	int W = 640, H = 360;// TEST_SIZE=WxH to change
+	if( const char* size = std::getenv( "TEST_SIZE" ) )
+		std::sscanf( size, "%dx%d", &W, &H );
 	GLuint fbo, tex;
 	glGenFramebuffers( 1, &fbo );
 	glGenTextures( 1, &tex );
